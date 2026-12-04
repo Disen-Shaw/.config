@@ -59,6 +59,8 @@ so that `use-package` integrates seamlessly with Elpaca.
   ;; Enable use-package :ensure support for Elpaca.
   (elpaca-use-package-mode))
 (elpaca compat)
+;; Activate use-package integration before expanding package declarations.
+(elpaca-wait)
 
 #+end_src
 * BASIC SETTINGS
@@ -131,7 +133,7 @@ These settings provide smoother and more predictable scrolling by keeping a marg
   (ds/setup-fonts))
 (add-hook 'after-make-frame-functions
     	  (lambda (frame)
-    	    (with-selected-frame frame
+    	    (with-selected-framic-rame
     	      (when (display-graphic-p frame)
     		    (ds/setup-fonts)))))  
 #+end_src
@@ -145,8 +147,15 @@ Enable useful built‑in behaviors that improve the editing experience.
 #+begin_src emacs-lisp
 (save-place-mode 1)        ;; remember cursor position in files
 (electric-pair-mode 1)     ;; automatically insert matching brackets
+(defun my/org-disable-electric-pair ()
+  "在 org-mode 中关闭大括号的自动补全，避免 LaTeX 公式编写时被提前渲染"
+  (setq-local electric-pair-inhibit-predicate
+              (lambda (c)
+                (if (char-equal c ?\{)
+                    t ; 如果输入的是大括号，禁止自动补全
+                  (electric-pair-default-inhibit c)))))
+(add-hook 'org-mode-hook #'my/org-disable-electric-pair)
 #+end_src
-
 *** TAB
 #+begin_src emacs-lisp
 (setq-default indent-tabs-mode nil)
@@ -186,7 +195,7 @@ Hide the mouse pointer while typing to keep the editing area unobstructed.
         doom-modeline-enable-visual-bell nil
         doom-themes-enable-bold t
         doom-themes-enable-italic t)
-  (load-theme 'doom-gruvbox t)
+  (load-theme 'doom-tokyo-night t)
   (doom-themes-org-config))
 
 (custom-set-faces
@@ -313,14 +322,6 @@ Hide the mouse pointer while typing to keep the editing area unobstructed.
   	    ("C-a" . evil-numbers/inc-at-pt)
   	    ("C-x" . evil-numbers/dec-at-pt)))
 #+end_src
-** EVIL-GOGGLES
-#+begin_src emacs-lisp
-(use-package evil-goggles
-  :ensure t
-  :config
-  (evil-goggles-mode)
-  (evil-goggles-use-diff-faces))
-#+end_src
 * UTILS
 ** DASHBOARD
 #+begin_src emacs-lisp
@@ -337,9 +338,6 @@ Hide the mouse pointer while typing to keep the editing area unobstructed.
   (progn
     (setq dashboard-items '((recents . 8)
   			                (projects . 6))))
-  :custom
-  (dashboard-modify-heading-icons '((recents . "file-text")
-  				                    (bookmarks . "book")))
   :config
   (dashboard-setup-startup-hook))
 #+end_src
@@ -347,6 +345,7 @@ Hide the mouse pointer while typing to keep the editing area unobstructed.
 #+begin_src emacs-lisp
 (use-package neotree
   :ensure t
+  :commands (neotree-toggle)
   :config
   (setq neo-window-width 42)
   (setq neo-theme 'nerd-icons) 
@@ -364,7 +363,8 @@ Magit is the best interface to the version control system 'Git'.
   :ensure t)
 
 (use-package magit
-  :ensure t)
+  :ensure t
+  :commands (magit-status))
 #+end_src
 
 ** DIFF-HL
@@ -374,6 +374,9 @@ Magit is the best interface to the version control system 'Git'.
   :init
   (global-diff-hl-mode +1)
   :config
+  ;; Keep Git refreshes off the main editing path.
+  (setq diff-hl-update-async t
+        diff-hl-flydiff-delay 1.0)
   (diff-hl-flydiff-mode +1)
   (add-hook 'dired-mode-hook #'diff-hl-dired-mode)
   (with-eval-after-load 'magit
@@ -384,6 +387,16 @@ Magit is the best interface to the version control system 'Git'.
 #+begin_src emacs-lisp
 (use-package projectile
   :ensure t
+  :init
+  ;; Use external tools instead of walking the project tree in Lisp.
+  (setq projectile-indexing-method 'alien
+        projectile-enable-caching t
+        projectile-async-indexing t
+        projectile-auto-update-cache t
+        ;; Avoid one filesystem watch for every directory in large projects.
+        projectile-auto-update-cache-with-watches nil
+        ;; Switching projects should not require an immediate file index.
+        projectile-switch-project-action #'projectile-dired)
   :config
   (projectile-mode 1))
 (add-to-list 'display-buffer-alist
@@ -412,8 +425,9 @@ Magit is the best interface to the version control system 'Git'.
 
 (use-package peep-dired
   :ensure t
+  :commands (peep-dired)
   :after (dired evil)
-  :hook (evil-normalize-keymaps . peep-dired-hook)
+  :hook (peep-dired . evil-normalize-keymaps)
   :config
   (evil-define-key 'normal peep-dired-mode-map (kbd "j") 'peep-dired-next-file)
   (evil-define-key 'normal peep-dired-mode-map (kbd "k") 'peep-dired-prev-file))
@@ -443,7 +457,7 @@ Magit is the best interface to the version control system 'Git'.
       eshell-buffer-maximum-lines 5000
       eshell-hist-ignoredups t
       eshell-scroll-to-bottom-on-input t
-      eshell-destory-buffer-when-process-dies t
+      eshell-destroy-buffer-when-process-dies t
       eshell-visual-commands '("bash" "fish" "htop" "ssh" "top" "zsh"))
 
 #+end_src
@@ -461,16 +475,18 @@ By default, the shell is set to 'zsh'.
 #+begin_src emacs-lisp
 (use-package vterm
   :ensure t
+  :commands (vterm)
   :init
   (setq shell-file-name "/bin/zsh"
         vterm-max-scrollback 5000))
 
 (use-package vterm-toggle
   :ensure t
+  :commands (vterm-toggle)
   :after (vterm projectile)
   :config
   (setq vterm-toggle-fullscreen-p nil
-        vterm-toggle-project-root t)
+        vterm-toggle-project-root t))
 
   (defun ds/vterm--get-root ()
     "Get the Projectile root directory of the current buffer.
@@ -501,12 +517,13 @@ Return `default-directory` if not inside a project."
              (dedicated . t)
              (reusable-frames . visible)
              (window-width . 0.40))))
-      (vterm-toggle))))
+      (vterm-toggle)))
 #+end_src
 ** SUDO-EDIT
 #+begin_src emacs-lisp
 (use-package sudo-edit
-  :ensure t)
+  :ensure t
+  :commands (sudo-edit sudo-edit-find-file))
 #+end_src
 ** WHICH-KEY
 
@@ -656,8 +673,8 @@ Return `default-directory` if not inside a project."
   :ensure t
   :custom
   (corfu-auto t)
-  (corfu-auto-delay 0.0)        
-  (corfu-auto-prefix 1)         
+  (corfu-auto-delay 0.3)        
+  (corfu-auto-prefix 2)         
   (corfu-preview-current nil)   
   (corfu-preselect 'first)      
   (corfu-quit-at-boundary nil)  
@@ -682,15 +699,49 @@ Return `default-directory` if not inside a project."
   :ensure t
   :init
   (add-hook 'completion-at-point-functions #'cape-dabbrev)
-  (add-hook 'completion-at-point-functions #'cape-file))
+  (add-hook 'completion-at-point-functions #'ds/path-capf))
+
+(defun ds/quoted-path-capf ()
+  "Complete literal paths in quoted strings without shell quoting rules."
+  (let* ((state (syntax-ppss))
+         (start (and (nth 3 state) (nth 8 state)))
+         (beg (or (and start (1+ start))
+                  ;; C mode treats #include headers specially, not as strings.
+                  (and (derived-mode-p 'c-mode 'c++-mode 'c-ts-mode 'c++-ts-mode)
+                       (save-excursion
+                         (beginning-of-line)
+                         (when (looking-at "[ \t]*#[ \t]*include[ \t]+\\\"")
+                           (match-end 0))))))
+         (text (and beg (buffer-substring-no-properties beg (point)))))
+    (when (and text
+               (string-search "/" text)
+               (not (string-search "\"" text))
+               ;; CMake variables need the language server's interpretation.
+               (not (string-match-p "[$]\\({\\|(\\)" text))
+               (not (string-match-p "[\n\r]" text))
+               (file-directory-p (expand-file-name (or (file-name-directory text) "."))))
+      (list beg (point) #'completion-file-name-table
+            :exclusive 'no :category 'file :company-prefix-length 0))))
+
+(defun ds/path-capf ()
+  "Prefer complete quoted paths, then Cape's ordinary file detection."
+  (or (ds/quoted-path-capf) (cape-file)))
+
+(defun ds/eglot-capf ()
+  "Let fallback completion run when the language server has no matches."
+  (cape-wrap-nonexclusive #'eglot-completion-at-point))
 
 (defun ds/cape-capf-setup ()
-  (setq-local completion-at-point-functions
-              (list
-               #'eglot-completion-at-point
-               #'cape-dabbrev
-               #'cape-file)))
+  ;; Eglot restores the original completion functions when it releases a buffer.
+  (when (eglot-managed-p)
+    (setq-local completion-at-point-functions
+                (list #'ds/path-capf #'ds/eglot-capf #'cape-dabbrev))))
 (add-hook 'eglot-managed-mode-hook #'ds/cape-capf-setup)
+
+(with-eval-after-load 'corfu-auto
+  ;; Trigger at a directory boundary even before two characters are typed.
+  (unless (seq-contains-p corfu-auto-trigger ?/)
+    (setq corfu-auto-trigger (concat corfu-auto-trigger "/"))))
 #+end_src
 
 ** MATCHING
@@ -701,7 +752,7 @@ Return `default-directory` if not inside a project."
   :custom
   (completion-styles '(orderless basic))
   (completion-category-overrides
-   '((file (styles basic partial-completion orderless))
+   '((file (styles basic partial-completion))
      (eglot (styles orderless basic))
      (eglot-capf (styles orderless basic)))))
 #+end_src
@@ -726,20 +777,20 @@ Return `default-directory` if not inside a project."
 ** TREESIT
 *** TREESIT-AUTO
 #+begin_src emacs-lisp
-  (use-package treesit-auto
-    :ensure t
-    :custom
-    (treesit-auto-install 'prompt)
-    :config
-    (global-treesit-auto-mode))
+(use-package treesit-auto
+  :ensure t
+  :custom
+  (treesit-auto-install 'prompt)
+  :config
+  (global-treesit-auto-mode))
 
-  (setq treesit-font-lock-level 4)
-  (setq major-mode-remap-alist
-        '((c-mode . c-ts-mode)
-          (c++-mode . c++-ts-mode)
-          (python-mode . python-ts-mode)
-          (cmake-mode . cmake-ts-mode)
-          (markdown-mode . markdown-ts-mode)))
+(setq treesit-font-lock-level 4)
+(setq major-mode-remap-alist
+      '((c-mode . c-ts-mode)
+        (c++-mode . c++-ts-mode)
+        (python-mode . python-ts-mode)
+        (cmake-mode . cmake-ts-mode)
+        (markdown-mode . markdown-ts-mode)))
 #+end_src 
 ** LANGUAGES
 *** PYTHON
@@ -751,10 +802,10 @@ Return `default-directory` if not inside a project."
 #+end_src
 *** YAML
 #+begin_src emacs-lisp
-  (use-package yaml-mode
-    :ensure t)
-  ;; clangd config files
-  (add-to-list 'auto-mode-alist '("\\.clangd\\'" . yaml-mode))
+(use-package yaml-mode
+  :ensure t)
+;; clangd config files
+(add-to-list 'auto-mode-alist '("\\.clangd\\'" . yaml-mode))
 #+end_src
 
 *** DTS
@@ -762,10 +813,19 @@ Return `default-directory` if not inside a project."
 (use-package dts-mode
   :ensure t)
 #+end_src
+*** CSV
+#+begin_src emacs-lisp
+(use-package csv-mode
+  :ensure t)
+#+end_src
 ** EGLOT
 #+begin_src emacs-lisp
 (setq read-process-output-max (* 1024 1024))
-(setq gc-cons-threshold (* 100 1024 1024))
+;; Restore a moderate GC threshold after package initialization.
+(defun ds/restore-gc-settings ()
+  (setq gc-cons-threshold (* 64 1024 1024)
+        gc-cons-percentage 0.1))
+(add-hook 'elpaca-after-init-hook #'ds/restore-gc-settings)
 
 (use-package eglot
   :ensure nil 
@@ -773,7 +833,8 @@ Return `default-directory` if not inside a project."
   ((c-ts-mode . eglot-ensure)
    (c++-ts-mode . eglot-ensure)
    (python-ts-mode . eglot-ensure)
-   (cmake-ts-mode . eglot-ensure))
+   (cmake-ts-mode . eglot-ensure)
+   (rust-ts-mode . eglot-ensure))
   :config
   (setq tab-always-indent 'complete))
 #+end_src
@@ -816,7 +877,10 @@ Return `default-directory` if not inside a project."
 #+begin_src emacs-lisp
 (use-package flymake
   :ensure nil
-  :hook (eglot-managed-mode . flymake-mode)
+  ;; Eglot enables Flymake itself after installing its diagnostic backend.
+  ;; Also remove the old hook when reloading this configuration.
+  :init
+  (remove-hook 'eglot-managed-mode-hook #'flymake-mode)
   :config
   (set-face-attribute 'flymake-error-echo nil :foreground "#ff6c6b")
   (set-face-attribute 'flymake-warning-echo nil :foreground "#ecbe7b"))
@@ -854,8 +918,7 @@ Return `default-directory` if not inside a project."
    "K" #'ds/evil/move-up-5-lines
    "H" #'ds/evil/move-beginning-of-line
    "L" #'ds/evil/move-end-of-line
-   "S" #'save-buffer
-   "gc" #'evilnc-comment-operator)
+   "S" #'save-buffer)
 
   (leader-key
     
@@ -956,69 +1019,107 @@ Return `default-directory` if not inside a project."
 #+end_src
 * DOCUMENT
 ** ORG-MODE
-*** ORG
+*** CORE-SETTINGS
 #+begin_src emacs-lisp
-(use-package org
-  :ensure nil
-  :hook
-  (org-mode . visual-line-mode)
-  :custom
-  (org-use-sub-superscripts '{})
-  (org-startup-with-inline-images t)
-  (org-startup-indented nil)
-  (org-hide-emphasis-markers t)
-  (org-startup-folded 'content)
-  (org-pretty-entities t)
-  (org-ellipsis "")
-  (org-log-done 'time))
+  (use-package org
+    :ensure nil
+    :hook
+    (org-mode . visual-line-mode) ; 自动软换行
+    :custom
+
+    ;; 视觉与折叠基础
+    (org-startup-indented t)          ; 开启虚拟缩进，层级更清晰
+    (org-startup-folded 'content)     ; 打开文件时默认折叠到内容层级
+    (org-hide-emphasis-markers t)     ; 隐藏 *粗体* /斜体/ 等标记符号
+    (org-pretty-entities t)           ; 将 \alpha 等实体直接显示为 Unicode 符号
+    (org-use-sub-superscripts '{})    ; 仅当使用 a_{1} 或 a^{2} 时才渲染上下标，避免误触发
+    (org-ellipsis " ▾")               ; 折叠指示符（也可改回你喜欢的 ""）
+
+    ;; 图片与 LaTeX 公式核心设置
+    (org-image-actual-width nil)
+    (org-startup-with-inline-images t)
+    (org-startup-with-latex-preview t)
+    (org-preview-latex-default-process 'dvisvgm) 
+    (org-preview-latex-image-directory
+     (expand-file-name "org-latex-previews/" temporary-file-directory))
+
+    ;; 日志与编辑体验
+    (org-log-done 'time)              ; 任务完成时自动记录时间戳
+    (org-return-follows-link t)       ; 回车直接打开链接
+    (org-src-tab-acts-natively t)     ; 代码块内按 Tab 符合对应语言缩进
+    (org-src-preserve-indentation t)  ; 保持代码块原生缩进，导出时不额外加空格
+
+    :config
+    ;; 调整矢量公式缩放比例（可根据高分屏分辨率微调）
+    (setq org-format-latex-options
+          (plist-put org-format-latex-options :scale 1.2)))
+
+  ;; 快速代码块模板（输入 <s 按 Tab 展开 #+begin_src）
+  (with-eval-after-load 'org
+    (require 'org-tempo))
 #+end_src
-*** ORG-TEMPO
 
-#+begin_src emacs-lisp
-(with-eval-after-load 'org
-  (require 'org-tempo))
-#+end_src
-
-Default snippets as shown below:
-
-| Snippet | Template                              | Description / Usage                         |
-|---------+---------------------------------------+---------------------------------------------|
-| ~<s~      | ~#+begin_src ... #+end_src~             | Source code blocks (C, Python, Shell, etc.) |
-| ~<e~      | ~#+begin_example ... #+end_example~     | Example text / Terminal output              |
-| ~<q~      | ~#+begin_quote ... #+end_quote~         | Quoted text / Emphasis blocks               |
-| ~<v~      | ~#+begin_verbatim ... #+end_verbatim~   | Verbatim block (Literal output)             |
-| ~<c~      | ~#+begin_center ... #+end_center~       | Centered text block                         |
-| ~<l~      | ~#+begin_export latex ... #+end_export~ | Raw LaTeX export block                      |
-| ~<h~      | ~#+begin_export html ... #+end_export~  | Raw HTML export block                       |
-| ~<a~      | ~#+begin_export ascii ... #+end_export~ | Raw ASCII text export block                 |
-| ~<i~      | ~#+include: "file"~                     | Include external files                      |
-
-*** ORG-MODERN
+*** UI
 #+begin_src emacs-lisp
 (use-package org-modern
   :ensure t
   :hook (org-mode . org-modern-mode)
   :custom
-  (org-modern-replace-stars ">")
-  (org-modern-star '(">" ">" ">" ">" ">" ">")))
+  (org-modern-star 'replace)
+  (org-modern-replace-stars '("◉" "○" "◈" "◇" "⁕" "▪" "▫"))
+  (org-modern-table t)
+  (org-modern-todo t)
+  (org-modern-tag t)
+  (org-modern-block-name t))
 #+end_src
-*** ORG-APPEAR
+*** OTHER
 #+begin_src emacs-lisp
 (use-package org-appear
   :ensure t
-  :hook
-  (org-mode . org-appear-mode)
+  :hook (org-mode . org-appear-mode)
   :custom
-  (org-appear-autolinks t))
-#+end_src
-*** ORG-BABEL
-#+begin_src emacs-lisp
-(use-package ob-mermaid
-  :ensure t)
+  (org-appear-autolinks t)
+  (org-appear-autoentities t)
+  (org-appear-autokeywords t)
+  (org-appear-delay 0.2))
 
+(use-package org-fragtog
+  :ensure t
+  :hook (org-mode . org-fragtog-mode))
+
+(use-package org-download
+  :ensure t
+  :after org
+  :bind
+  (:map org-mode-map
+        ("C-c p" . my/org-download-clipboard))
+  :custom
+  (org-download-image-dir "resource")
+  (org-download-heading-lvl nil)
+  (org-download-annotate-function (lambda (_link) ""))
+  (org-download-link-format "[[file:%s]]\n"))
+
+(defun my/org-download-clipboard ()
+  (interactive)
+  (require 'org-download) ; 确保插件已加载，防止出现 commandp 错误
+  (let* ((filename (read-string "Enter image name (leave blank for timestamp): "))
+         (org-download-timestamp (if (string-empty-p filename)
+                                     "%Y%m%d-%H%M%S_"
+                                   (concat filename "_"))))
+    (org-download-clipboard)))
+#+end_src
+*** CAPTURE
+#+begin_src emacs-lisp
 (setq org-confirm-babel-evaluate nil)
 (setq org-src-tab-acts-natively t)
 (setq org-src-preserve-indentation t)
+
+(use-package ob-mermaid
+  :ensure t
+  :after org
+  :config
+  (setq ob-mermaid-cli-path "/usr/bin/mmdr"))
+
 (with-eval-after-load 'org
   (require 'ob-mermaid nil t)
   (run-with-idle-timer
@@ -1026,31 +1127,12 @@ Default snippets as shown below:
    (lambda ()
      (org-babel-do-load-languages
       'org-babel-load-languages
-      '(
-        (emacs-lisp . t)
+      '((emacs-lisp . t)
         (shell . t)
         (python . t)
         (mermaid . t)
         (C . t)
-        )))))
-#+end_src
-
-*** EXPORT
-
-#+begin_src emacs-lisp
-(with-eval-after-load 'ox-latex
-  (setq org-latex-compiler "xelatex")
-  (add-to-list 'org-latex-packages-alist '("" "ctex" t))
-  (add-to-list 'org-latex-packages-alist '("margin=2cm" "geometry" t))
-  (add-to-list 'org-latex-packages-alist '("" "xcolor" t))
-  (setq org-latex-src-block-backend 'minted)
-  (add-to-list 'org-latex-packages-alist '("" "minted" t))
-
-  (setq org-latex-hypersetup "hidelinks")
-
-  ;; 使用 latexmk 自动管理编译流程
-  (setq org-latex-pdf-process
-        '("latexmk -xelatex -shell-escape -interaction=nonstopmode -output-directory=%o %f")))
+        (latex . t))))))
 #+end_src
 
 ** MARKDOWN-MODE
@@ -1063,9 +1145,13 @@ Default snippets as shown below:
   :defer t)
 #+end_src
 ** PDF
+:PROPERTIES:
+:ID:       7b72911d-c19b-4faf-97c2-5afdc2acea78
+:END:
 #+begin_src emacs-lisp
 (use-package pdf-tools
   :ensure t
+  :mode ("\\.pdf\\'" . pdf-view-mode)
   :config
   (pdf-tools-install)
   (setq-default pdf-view-display-size 'fit-width)
